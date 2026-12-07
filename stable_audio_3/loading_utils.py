@@ -58,6 +58,42 @@ def load_autoencoder(config_path: str, ckpt_path: str, device: str = "cpu"):
     return autoencoder.to(device)
 
 
+def _resolve_state_dict_key(key, model_state_dict):
+    """Map a checkpoint key to a model key, mirroring remap_state_dict_keys."""
+    if key in model_state_dict:
+        return key
+    parts = key.split(".")
+    for i in range(1, len(parts)):
+        candidate = ".".join(parts[:i]) + "." + ".".join(parts[i + 1 :])
+        if candidate in model_state_dict:
+            return candidate
+    return key
+
+
+def copy_state_dict_streaming(model, ckpt_path, dtype=None):
+    """Copy checkpoint tensors into ``model`` one at a time.
+
+    Unlike ``load_file`` + ``copy_state_dict`` this never materializes the full
+    fp32 state dict, which keeps host RAM usage (and the transient GPU copy when
+    casting) bounded for large checkpoints.
+    """
+    model_state_dict = model.state_dict()
+    with safe_open(ckpt_path, framework="pt", device="cpu") as f:
+        for key in f.keys():
+            target = _resolve_state_dict_key(key, model_state_dict)
+            tensor = f.get_tensor(key)
+            if (
+                target in model_state_dict
+                and tensor.shape == model_state_dict[target].shape
+            ):
+                dest = model_state_dict[target]
+                dest.copy_(tensor.to(dest.dtype if dtype is None else dtype))
+            else:
+                print(
+                    f"Key {key} not found in target state_dict or shape mismatch. Skipping."
+                )
+
+
 def load_diffusion_cond(
     model_config,
     ckpt_path: str,
@@ -65,10 +101,17 @@ def load_diffusion_cond(
     model_half: bool = False,
 ):
     model = create_diffusion_cond_from_config(model_config)
-    copy_state_dict(model, load_file(ckpt_path))
-    model.to(device).eval().requires_grad_(False)
     if model_half:
-        model.to(torch.float16)
+        # Cast to half on the CPU *before* moving to the device. Moving the full
+        # fp32 checkpoint to a small GPU first is what makes `medium` OOM at load
+        # time on e.g. 8 GB cards. Streaming the tensors also avoids holding the
+        # whole fp32 state dict in host RAM.
+        model = model.half()
+        copy_state_dict_streaming(model, ckpt_path)
+        model.to(device).eval().requires_grad_(False)
+    else:
+        copy_state_dict(model, load_file(ckpt_path))
+        model.to(device).eval().requires_grad_(False)
     return model
 
 

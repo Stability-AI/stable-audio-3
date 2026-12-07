@@ -15,11 +15,12 @@ from stable_audio_3.models.lora import (
 
 
 class StableAudioModel:
-    def __init__(self, model, model_config, device, model_half):
+    def __init__(self, model, model_config, device, model_half, low_vram=False):
         self.model = model
         self.model_config = model_config
         self.device = device
         self.model_half = model_half
+        self.low_vram = low_vram
         self.same = self.model.pretransform
         self.dit = self.model.model
         torch.backends.cuda.matmul.allow_tf32 = False
@@ -28,8 +29,11 @@ class StableAudioModel:
         torch.backends.cudnn.benchmark = False
 
     @staticmethod
-    def from_pretrained(model_name, device=None, model_half=True):
+    def from_pretrained(model_name, device=None, model_half=True, low_vram=False):
         # Load the model and any necessary components here
+        if low_vram:
+            # Low-VRAM mode relies on fp16 weights; fp32 will not fit on small GPUs.
+            model_half = True
         if device is None and torch.cuda.is_available():
             device = "cuda"
         elif device is None and torch.backends.mps.is_available():
@@ -59,7 +63,9 @@ class StableAudioModel:
         )
         model.use_lora = False
         model.lora_names = []
-        return StableAudioModel(model, model_config, device, model_half)
+        return StableAudioModel(
+            model, model_config, device, model_half, low_vram=low_vram
+        )
 
     def load_lora(self, lora_ckpt_paths):
         """Load LoRA checkpoints onto the model after construction."""
@@ -149,6 +155,10 @@ class StableAudioModel:
         """
 
         device = str(self.device)
+
+        # Low-VRAM mode keeps the autoencoder decode chunked to cap peak memory.
+        if self.low_vram and chunked_decode is None:
+            chunked_decode = True
 
         # Build conditioning from prompt string if not provided directly
         if conditioning is None and conditioning_tensors is None:

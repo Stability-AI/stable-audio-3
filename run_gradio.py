@@ -20,7 +20,9 @@ def main(args):
     set_verbose(getattr(args, "verbose", False))
     torch.manual_seed(42)
     model_half = args.model_half
-    model = StableAudioModel.from_pretrained(args.model, model_half=model_half)
+    model = StableAudioModel.from_pretrained(
+        args.model, model_half=model_half, low_vram=args.low_vram
+    )
     if args.lora_ckpt_path:
         model.load_lora(args.lora_ckpt_path)
     interface = create_diffusion_cond_ui(
@@ -63,6 +65,13 @@ if __name__ == "__main__":
         help="Whether to use half precision",
         required=False,
         default=True,
+    )
+    parser.add_argument(
+        "--low-vram",
+        action="store_true",
+        help="Load in fp16 without a full-precision GPU spike and force chunked decoding",
+        required=False,
+        default=False,
     )
     parser.add_argument(
         "--title", type=str, help="Display Title top of Gradio", required=False

@@ -221,7 +221,7 @@ def ensure_local(local_rel_path: str, verbose: bool = True) -> Path:
     looks the same whether the file was bundled or downloaded.
     """
     target = SCRIPT_DIR / local_rel_path
-    if target.exists() or target.is_symlink():
+    if target.exists():
         return target
 
     if local_rel_path not in FLAT_MANIFEST:
@@ -251,8 +251,8 @@ def ensure_local(local_rel_path: str, verbose: bool = True) -> Path:
     # Expose the file at the project-relative path the runtime expects.
     # Symlink when possible (keeps the HF cache canonical — one copy on disk);
     # falls back to hardlink → copy on systems without symlink privileges
-    # (Windows without Developer Mode). The `exists() or is_symlink()`
-    # early-exits above and in is_present() are satisfied by every mode.
+    # (Windows without Developer Mode). `exists()` follows symlinks, so a
+    # dangling link counts as missing above and in is_present().
     if target.is_symlink():
         target.unlink()
     _link_or_copy(Path(cached), target)
@@ -262,7 +262,7 @@ def ensure_local(local_rel_path: str, verbose: bool = True) -> Path:
 def is_present(local_rel_path: str) -> bool:
     """True if the file exists locally (does not trigger a download)."""
     p = SCRIPT_DIR / local_rel_path
-    return p.exists() or p.is_symlink()
+    return p.exists()
 
 
 def bundle_status(bundle: str) -> tuple[int, int]:

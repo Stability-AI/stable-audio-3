@@ -135,7 +135,7 @@ def ensure_local(local_rel_path: str, verbose: bool = True) -> Path:
     looks the same whether the file was bundled or downloaded.
     """
     target = SCRIPT_DIR / local_rel_path
-    if target.exists() or target.is_symlink():
+    if target.exists():
         return target
 
     if local_rel_path not in FLAT_MANIFEST:
@@ -173,7 +173,7 @@ def ensure_local(local_rel_path: str, verbose: bool = True) -> Path:
 def is_present(local_rel_path: str) -> bool:
     """True if the file exists locally (does not trigger a download)."""
     p = SCRIPT_DIR / local_rel_path
-    return p.exists() or p.is_symlink()
+    return p.exists()
 
 
 def bundle_status(bundle: str) -> tuple[int, int]:
